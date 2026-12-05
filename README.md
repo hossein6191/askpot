@@ -3,6 +3,8 @@
 Put money on a question to someone on X. They get it only if they reply to that exact tweet before the deadline,
 proven with a Primus zkTLS attestation of X's own data. No reply in time, and everyone who put money in gets it back.
 
+**Live:** https://askpot.vercel.app (BNB Smart Chain Testnet, needs desktop Chrome with the Primus extension to claim)
+
 - **Ask**: post a question on X as a new tweet, then lock tBNB on it for one handle and a deadline
 - **Back**: anyone who wants the same answer can add to an open pot
 - **Claim**: the person asked opens their reply in Chrome, the Primus extension proves who wrote it and which tweet it
