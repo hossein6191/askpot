@@ -1,0 +1,9 @@
+{
+  "askpot": "0x84C9fB679fF19B53F5095e2D3912bcd6459D1900",
+  "chainId": 97,
+  "deployBlock": 146727631,
+  "devRegistry": false,
+  "handleRegistry": "0x60D230207363dbE9F008a7460eDeD2984Fb4e320",
+  "proofWindow": 3600,
+  "verifier": "0x980201a11a460bE5213d75b708200C9A79BEf35B"
+}

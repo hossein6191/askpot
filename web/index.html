@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Askpot</title>
+    <meta name="description" content="Put money on a question to anyone on X. They get it only if they reply in time, proven with Primus zkTLS" />
+    <link rel="icon" href="/logo.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/">
+        <img src="/logo.svg" alt="" width="28" height="28" />
+        <span>Askpot</span>
+      </a>
+      <nav class="top-links">
+        <a href="#pots">Pots</a>
+        <a href="#start">Ask</a>
+        <a href="#how">How it works</a>
+      </nav>
+      <div class="top-right">
+        <span id="net" class="chip" hidden></span>
+        <button id="connect" class="btn btn-primary">Connect wallet</button>
+        <div id="who" class="who" hidden>
+          <span id="who-handle" class="who-handle"></span>
+          <span id="who-addr" class="mono"></span>
+          <button id="disconnect" class="btn-link" title="Disconnect">✕</button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-text">
+          <p class="eyebrow"><span class="dot"></span> Built on Primus zkTLS · BNB Smart Chain</p>
+          <h1>Put a price on a reply</h1>
+          <p class="lede">
+            Lock tBNB on a question you posted to someone on X. They get it only if they reply to that tweet before the
+            deadline, and they prove the reply with a Primus zkTLS proof of X's own data. No reply in time, and everyone who put
+            money in gets it back. Others who want the answer too can add to the pot. Testnet demo: the verifier copy has an
+            owner who can change trusted attestors
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="#start">Ask a question</a>
+            <a class="btn btn-ghost btn-lg" href="#pots">See open pots</a>
+          </div>
+        </div>
+        <div class="hero-board" aria-hidden="true">
+          <div class="board-row board-head"><span>Example pot</span><span>SAMPLE</span></div>
+          <div class="bubble"><b>@asker · question</b>@someone what was the hardest bug you shipped this year?</div>
+          <div class="bubble reply"><b>@someone · reply, proven with zkTLS</b>A race in our payout queue, here is the story…</div>
+          <div class="board-row board-foot"><span>Sample text, not a real question · pot 0.02 tBNB from 3 backers</span></div>
+        </div>
+      </section>
+
+      <section id="me" class="panel me" hidden>
+        <div class="me-main">
+          <div>
+            <p class="label">Your X account</p>
+            <p id="me-handle" class="me-handle"></p>
+            <p id="me-note" class="muted small"></p>
+          </div>
+          <div class="me-side">
+            <p id="me-credit" class="small" hidden></p>
+            <button id="withdraw" class="btn btn-ghost" hidden>Withdraw</button>
+          </div>
+        </div>
+        <div id="dev" class="dev" hidden>
+          <p class="label">Local test tools</p>
+          <div class="dev-row">
+            <input id="dev-handle" placeholder="test handle, e.g. alice_x" maxlength="15" />
+            <button id="dev-setup" class="btn btn-ghost">Seal handle + 1 ETH</button>
+            <button id="dev-warp" class="btn btn-ghost">Skip 1 hour</button>
+            <button id="dev-warp-day" class="btn btn-ghost">Skip 1 day</button>
+          </div>
+          <p id="dev-status" class="status small"></p>
+        </div>
+      </section>
+
+      <section id="start" class="panel">
+        <div class="panel-head">
+          <h2>Ask a question</h2>
+        </div>
+        <p class="muted">
+          First post your question on X as a new tweet (not a reply) and mention the person. Then paste its link here
+        </p>
+        <form id="create" class="form">
+          <label class="wide">
+            <span>Question tweet link</span>
+            <input id="f-tweet" placeholder="https://x.com/you/status/1234…" />
+          </label>
+          <label>
+            <span>Who should reply</span>
+            <input id="f-handle" placeholder="@handle" maxlength="16" />
+          </label>
+          <label>
+            <span>Reply within</span>
+            <select id="f-duration">
+              <option value="600">10 minutes (demo)</option>
+              <option value="3600">1 hour</option>
+              <option value="86400">1 day</option>
+              <option value="259200" selected>3 days</option>
+              <option value="604800">7 days</option>
+              <option value="2592000">30 days</option>
+            </select>
+          </label>
+          <label>
+            <span>Amount</span>
+            <div class="input-unit"><input id="f-amount" type="number" min="0" step="0.001" value="0.005" /><em id="f-unit">tBNB</em></div>
+          </label>
+          <div class="form-foot wide">
+            <button id="create-btn" class="btn btn-primary btn-lg" type="submit">Lock and ask</button>
+            <p id="create-status" class="status"></p>
+          </div>
+        </form>
+      </section>
+
+      <section id="pots" class="arena">
+        <div class="arena-head">
+          <h2>Pots</h2>
+          <div class="seg" role="tablist">
+            <button class="seg-btn active" data-filter="all">All</button>
+            <button class="seg-btn" data-filter="open">Open</button>
+            <button class="seg-btn" data-filter="tome">Asked to me</button>
+            <button class="seg-btn" data-filter="mine">Backed by me</button>
+            <button class="seg-btn" data-filter="done">Closed</button>
+          </div>
+        </div>
+        <p id="pots-empty" class="empty" hidden>No questions yet. Ask the first one</p>
+        <div id="cards" class="cards"></div>
+      </section>
+
+      <section id="how" class="how">
+        <h2>How it works</h2>
+        <ol class="steps">
+          <li>
+            <b>Ask</b>
+            <p>Post a question on X, then lock tBNB on it here for one handle and a deadline. Anyone can add to an open pot</p>
+          </li>
+          <li>
+            <b>Reply on X</b>
+            <p>The person asked replies to the question tweet on X, like any other reply</p>
+          </li>
+          <li>
+            <b>Prove the reply</b>
+            <p>
+              They open their reply in Chrome and the Primus extension proves who wrote it and which tweet it answers. The
+              page and the contract never receive their X password or cookies
+            </p>
+          </li>
+          <li>
+            <b>Paid or refunded</b>
+            <p>A valid proof sends the whole pot to their wallet. No proof by the deadline plus one hour, and every backer can take their part back</p>
+          </li>
+        </ol>
+        <div class="checks">
+          <h3>What the contract checks on the proof</h3>
+          <ul>
+            <li>Signed by an attestor the Primus verifier trusts</li>
+            <li>Made for the wallet that submits it</li>
+            <li>That wallet is sealed to the asked handle on <a id="hs-link" href="https://handleseal.vercel.app" target="_blank" rel="noreferrer">HandleSeal</a></li>
+            <li>Read from X's own tweet request, with the exact template fields</li>
+            <li>The reply's author is the asked handle and it replies to the question tweet</li>
+            <li>The reply was posted after the pot opened and before the deadline (read from the tweet id)</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span>Askpot · settled by <a href="https://primuslabs.xyz" target="_blank" rel="noreferrer">Primus zkTLS</a></span>
+      <span id="foot-contract"></span>
+      <a id="foot-source" hidden target="_blank" rel="noreferrer">Source</a>
+    </footer>
+
+    <div id="toast" class="toast" hidden></div>
+
+    <dialog id="claim-dialog" class="mock">
+      <form id="claim-form" method="dialog">
+        <h3>Prove your reply</h3>
+        <p class="muted small">Open your reply to this question on X, copy the address from the address bar and paste it here</p>
+        <label><span>Your reply link</span><input id="claim-link" placeholder="https://x.com/you/status/123…" autocomplete="off" /></label>
+        <p id="claim-error" class="status err small"></p>
+        <p id="claim-next" class="muted small"></p>
+        <div class="mock-foot">
+          <button value="cancel" class="btn btn-ghost" formnovalidate>Cancel</button>
+          <button id="claim-go" value="ok" class="btn btn-primary">Copy link and start proof</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

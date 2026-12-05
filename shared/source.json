@@ -1,0 +1,20 @@
+{
+  "comment": "Where an answer proof must come from. Must match the Primus template exactly (request URL, keyName and parsePath of each field). Deploy reads this file, so redeploy after editing. The template's data source is x.com/home, so the extension does not prove a fixed tweet: the person asked opens their reply page in that tab. The question must be a new tweet (not a reply), so the answer is the second tweet in the thread.",
+  "templateId": "3a06b35e-f44d-4341-a093-adde7d9f4fb8",
+  "dataSourceUrl": "https://x.com/home",
+  "urlPrefix": "https://x.com/i/api/graphql/",
+  "urlMarker": "/TweetDetail?",
+  "author": {
+    "keyName": "screen_name",
+    "parsePath": "$.data.threaded_conversation_with_injections_v2.instructions[1].entries[1].content.itemContent.tweet_results.result.core.user_results.result.core.screen_name"
+  },
+  "replyTo": {
+    "keyName": "in_reply_to_status_id_str",
+    "parsePath": "$.data.threaded_conversation_with_injections_v2.instructions[1].entries[1].content.itemContent.tweet_results.result.legacy.in_reply_to_status_id_str"
+  },
+  "tweetId": {
+    "keyName": "rest_id",
+    "parsePath": "$.data.threaded_conversation_with_injections_v2.instructions[1].entries[1].content.itemContent.tweet_results.result.rest_id"
+  },
+  "requestUrlPattern": "https://x.com/i/api/graphql/dQDdKtt882nl-Km98FJGSQ/TweetDetail\\?.*"
+}
