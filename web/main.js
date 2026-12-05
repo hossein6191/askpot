@@ -313,19 +313,24 @@ function backPot(a, input) {
 // ---------------------------------------------------------------------------
 
 const PASTE_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd+V" : "Ctrl+V";
+document.querySelectorAll(".paste-key").forEach((k) => (k.textContent = PASTE_KEY));
 
-/// Asks for the reply link and checks it against the pot. Resolves to the checked link, or null if cancelled.
+/// Two steps in one dialog: paste and check the reply link, then see how to open it in the X tab.
+/// Resolves to the checked link (with a promise telling if it was copied), or null if cancelled.
 function askReplyLink(a) {
   const dialog = $("claim-dialog");
   const input = $("claim-link");
   const error = $("claim-error");
+  const mock = state.config.mockProofs;
   input.value = "";
   error.textContent = "";
-  $("claim-next").textContent = state.config.mockProofs
-    ? "Local chain: a test attestor signs a proof for this link"
-    : `Next, an X tab opens on Home. Click its address bar, press ${PASTE_KEY}, then Enter, and wait for Primus to finish`;
+  $("claim-stage-link").hidden = false;
+  $("claim-stage-guide").hidden = true;
+  $("claim-go").textContent = mock ? "Check link and sign test proof" : "Check link";
+  $("claim-next").textContent = mock ? "Local chain: a test attestor signs a proof for this link" : "";
   const check = () =>
     checkReplyLink(input.value, { askedHandle: a.handle, myHandle: state.handle, createdAt: a.createdAt, deadline: a.deadline, questionId: a.questionId });
+  let checked = null;
   let copied = Promise.resolve(false);
   return new Promise((resolve) => {
     const onGo = (e) => {
@@ -336,21 +341,27 @@ function askReplyLink(a) {
         input.focus();
         return;
       }
-      dialog.dataset.link = input.value.trim();
-      // Copy inside the click, while the browser still counts it as a user action.
-      copied = state.config.mockProofs ? Promise.resolve(false) : copyText(dialog.dataset.link);
+      checked = { ...result, url: input.value.trim() };
+      if (mock) return; // closes the dialog with "ok"
+      e.preventDefault();
+      $("claim-stage-link").hidden = true;
+      $("claim-stage-guide").hidden = false;
+      $("claim-link-echo").textContent = checked.url;
+      $("claim-start").focus();
     };
+    // Copy inside the click, while the browser still counts it as a user action.
+    const onStart = () => (copied = copyText(checked.url));
     const onInput = () => (error.textContent = "");
     $("claim-go").addEventListener("click", onGo);
+    $("claim-start").addEventListener("click", onStart);
     input.addEventListener("input", onInput);
     dialog.addEventListener(
       "close",
       () => {
         $("claim-go").removeEventListener("click", onGo);
+        $("claim-start").removeEventListener("click", onStart);
         input.removeEventListener("input", onInput);
-        if (dialog.returnValue !== "ok") return resolve(null);
-        const result = check();
-        resolve(result.error ? null : { ...result, url: dialog.dataset.link, copied });
+        resolve(dialog.returnValue === "ok" && checked ? { ...checked, copied } : null);
       },
       { once: true },
     );
@@ -359,6 +370,13 @@ function askReplyLink(a) {
     input.focus();
   });
 }
+
+function showDock(link) {
+  $("dock").hidden = false;
+  $("dock-copy").onclick = async () => toast((await copyText(link.url)) ? "Link copied" : `Copy this link: ${link.url}`);
+}
+
+const hideDock = () => ($("dock").hidden = true);
 
 async function copyText(text) {
   try {
@@ -391,11 +409,17 @@ async function proveReply(a, link, onStatus) {
   const { signResult } = await api("/api/sign", { signParams: request.toJsonString() });
   onStatus(
     copied
-      ? `Link copied. In the X tab that opens on Home, click the address bar, press ${PASTE_KEY}, then Enter. Wait for Primus to finish`
-      : `In the X tab that opens on Home, open this link in the address bar, then wait for Primus to finish: ${link.url}`,
+      ? `Link copied. In the X tab, click the address bar, press ${PASTE_KEY}, then Enter. Wait for Primus to finish`
+      : `In the X tab, open this link in the address bar, then wait for Primus to finish: ${link.url}`,
     "busy",
   );
-  const attestation = await state.primus.startAttestation(signResult);
+  showDock(link);
+  let attestation;
+  try {
+    attestation = await state.primus.startAttestation(signResult);
+  } finally {
+    hideDock();
+  }
   if (["localhost", "127.0.0.1"].includes(location.hostname)) api("/api/dev/last-proof", attestation).catch(() => {});
   if (!state.primus.verifyAttestation(attestation)) throw new Error("The proof signature did not check out");
   if (getAddress(attestation.recipient) !== state.account) throw new Error("The proof was made for a different wallet");
@@ -490,8 +514,15 @@ function phaseOf(a) {
   const w = state.config.proofWindow ?? 3600;
   if (a.status === STATUS.Answered) return { key: "answered", label: "Answered and paid" };
   if (t < a.deadline) return { key: "open", label: `${fmtDuration(a.deadline - t)} left to reply` };
-  if (t <= a.deadline + w) return { key: "proof", label: `Deadline passed. Replies posted in time can still be proven for ${fmtDuration(a.deadline + w - t)}` };
-  return { key: "expired", label: "No reply in time. Backers can take their money back" };
+  if (t <= a.deadline + w) return { key: "proof", label: `Deadline passed. Replies posted in time can be proven for ${fmtDuration(a.deadline + w - t)}` };
+  return { key: "expired", label: "No reply in time. Backers can take their part back" };
+}
+
+/// Share of the reply time still left, for the ring around the jar.
+function ringShare(a) {
+  if (a.status === STATUS.Answered) return 1;
+  const total = Math.max(1, a.deadline - a.createdAt);
+  return Math.max(0, Math.min(1, (a.deadline - now()) / total));
 }
 
 function actionsFor(a, phase) {
@@ -500,50 +531,100 @@ function actionsFor(a, phase) {
   const me = state.account;
   const iAmAsked = sameHandle(state.handle, a.handle);
   if (phase.key === "open") {
-    const input = el("input", { type: "number", min: "0", step: "0.001", value: "0.001", "aria-label": "Amount to add" });
+    const input = el("input", { type: "number", min: "0", step: "0.001", value: "0.001", "aria-label": `Amount to drop into pot ${a.id}` });
     out.push(
       el(
         "div",
         { class: "back-row" },
         input,
-        el("button", { class: "btn btn-ghost btn-sm", disabled: busy || !me, onclick: () => backPot(a, input) }, me ? "Add to pot" : "Connect to add"),
+        el("button", { class: "btn btn-line btn-sm", disabled: busy || !me, onclick: () => backPot(a, input) }, me ? "Drop in" : "Connect to drop in"),
       ),
     );
   }
   if ((phase.key === "open" || phase.key === "proof") && iAmAsked) {
-    out.push(el("button", { class: "btn btn-primary btn-sm", disabled: busy, onclick: () => claim(a) }, "Prove my reply and claim"));
+    out.push(el("button", { class: "btn btn-accent btn-sm", disabled: busy, onclick: () => claim(a) }, "Prove my reply and claim"));
   }
   const mine = state.backed.get(a.id);
   if (phase.key === "expired" && mine) {
-    out.push(el("button", { class: "btn btn-primary btn-sm", disabled: busy, onclick: () => simpleAction(a, "refund", [a.id, me], null, "Refunded") }, `Take back ${fmtAmount(mine)}`));
+    out.push(el("button", { class: "btn btn-accent btn-sm", disabled: busy, onclick: () => simpleAction(a, "refund", [a.id, me], null, "Refunded") }, `Take back ${fmtAmount(mine)}`));
   }
   return out;
 }
 
-function cardView(a) {
+const SVG_NS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v != null) node.setAttribute(k, v);
+  for (const c of children.flat()) if (c) node.append(c);
+  return node;
+}
+
+const RING_R = 46;
+const RING_LEN = 2 * Math.PI * RING_R;
+
+/// A small jar: its fill shows the pot size next to the biggest pot, the ring shows the time left.
+function jarView(a, fillShare) {
+  const coins = Math.min(a.backers, 6);
+  const spots = [
+    [38, 78],
+    [58, 78],
+    [48, 68],
+    [36, 62],
+    [60, 62],
+    [48, 54],
+  ];
+  const level = 86 - Math.round(36 * fillShare);
+  return svg(
+    "svg",
+    { class: "pot-jar", viewBox: "0 0 96 104", "aria-hidden": "true" },
+    svg("circle", { class: "ring-bg", cx: 48, cy: 52, r: RING_R }),
+    svg("circle", { class: "ring", cx: 48, cy: 52, r: RING_R, "stroke-dasharray": RING_LEN.toFixed(1), "stroke-dashoffset": (RING_LEN * (1 - ringShare(a))).toFixed(1), "data-ring": a.id }),
+    svg("clipPath", { id: `jc-${a.id}` }, svg("path", { d: "M32 36h32c4 0 6 3 6 6v36c0 7-5 11-12 11H38c-7 0-12-4-12-11V42c0-3 2-6 6-6z" })),
+    svg(
+      "g",
+      { "clip-path": `url(#jc-${a.id})` },
+      svg("rect", { class: "fill", x: 24, y: level, width: 48, height: 60 }),
+      spots.slice(0, coins).map(([x, y]) => svg("circle", { class: "coin-s", cx: x, cy: y, r: 6 })),
+    ),
+    svg("path", { class: "glass", d: "M32 36h32c4 0 6 3 6 6v36c0 7-5 11-12 11H38c-7 0-12-4-12-11V42c0-3 2-6 6-6z" }),
+    svg("rect", { class: "lid", x: 28, y: 27, width: 40, height: 8, rx: 3 }),
+  );
+}
+
+function cardView(a, maxPot) {
   const phase = phaseOf(a);
   const mine = state.backed.has(a.id) || a.asker === state.account;
-  const badge = { open: ["open", "OPEN"], proof: ["live", "PROOF WINDOW"], answered: ["done", "ANSWERED"], expired: ["done", "EXPIRED"] }[phase.key];
+  const tag = { open: "OPEN", proof: "PROOF WINDOW", answered: "ANSWERED", expired: "EXPIRED" }[phase.key];
   const [text, tone] = state.cardStatus.get(a.id) ?? ["", ""];
   const asked = new Date(tweetTime(a.questionId) * 1000).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+  const fillShare = maxPot > 0n ? Math.max(0.2, Number((a.pot * 1000n) / maxPot) / 1000) : 0.2;
   return el(
     "article",
-    { class: `card${mine ? " mine" : ""}`, id: `c-${a.id}` },
-    el("div", { class: "card-top" }, el("span", {}, `#${a.id} · asked by ${short(a.asker)}`), el("span", { class: `badge ${badge[0]}` }, badge[1])),
-    el("div", { class: "to" }, "To ", el("a", { href: `https://x.com/${a.handle}`, target: "_blank", rel: "noreferrer" }, `@${a.handle}`)),
-    el("a", { class: "q-link", href: tweetUrl(null, a.questionId), target: "_blank", rel: "noreferrer" }, "Open the question on X ↗", el("span", { class: "muted" }, `Tweet ${a.questionId} · posted ${asked}`)),
-    a.status === STATUS.Answered
-      ? el("a", { class: "q-link", href: tweetUrl(a.handle, a.answerId), target: "_blank", rel: "noreferrer" }, "Open the proven reply ↗", el("span", { class: "muted" }, `Paid to ${short(a.paidTo)}`))
-      : null,
+    { class: `pot state-${phase.key}${mine ? " mine" : ""}`, id: `c-${a.id}` },
+    el("div", { class: "pot-top" }, el("span", {}, `#${a.id} · asked by ${short(a.asker)}`), el("span", { class: `tag ${phase.key}` }, tag)),
     el(
       "div",
-      { class: "card-stats" },
-      el("div", {}, el("span", {}, "Pot"), el("b", {}, fmtAmount(a.pot))),
-      el("div", {}, el("span", {}, "Backers"), el("b", {}, String(a.backers))),
-      el("div", {}, el("span", {}, "Status"), el("b", { "data-phase": a.id }, phase.label)),
+      { class: "pot-body" },
+      jarView(a, fillShare),
+      el(
+        "div",
+        {},
+        el("p", { class: "pot-to" }, "For ", el("a", { href: `https://x.com/${a.handle}`, target: "_blank", rel: "noreferrer" }, `@${a.handle}`)),
+        el("a", { class: "pot-link", href: tweetUrl(null, a.questionId), target: "_blank", rel: "noreferrer" }, "Read the question ↗", el("small", {}, `Posted ${asked}`)),
+        a.status === STATUS.Answered
+          ? el("a", { class: "pot-link reply", href: tweetUrl(a.handle, a.answerId), target: "_blank", rel: "noreferrer" }, "Read the proven reply ↗", el("small", {}, `Paid to ${short(a.paidTo)}`))
+          : null,
+      ),
     ),
-    el("div", { class: "card-actions" }, actionsFor(a, phase)),
-    el("p", { class: `status ${tone}`.trim() }, text),
+    el(
+      "dl",
+      { class: "pot-stats" },
+      el("div", {}, el("dt", {}, "In the pot"), el("dd", { class: "amount" }, fmtAmount(a.pot))),
+      el("div", {}, el("dt", {}, "Backers"), el("dd", {}, String(a.backers))),
+      el("div", {}, el("dt", {}, "Status"), el("dd", { "data-phase": a.id }, phase.label)),
+    ),
+    el("div", { class: "pot-actions" }, actionsFor(a, phase)),
+    el("p", { class: `status ${tone}`.trim(), role: "status" }, text),
   );
 }
 
@@ -574,6 +655,10 @@ function tick() {
     const a = state.asks.find((x) => x.id === Number(node.dataset.phase));
     if (a) node.textContent = phaseOf(a).label;
   }
+  for (const node of document.querySelectorAll("[data-ring]")) {
+    const a = state.asks.find((x) => x.id === Number(node.dataset.ring));
+    if (a) node.setAttribute("stroke-dashoffset", (RING_LEN * (1 - ringShare(a))).toFixed(1));
+  }
 }
 
 function renderCards() {
@@ -585,7 +670,8 @@ function renderCards() {
     : state.config.askpot
       ? "No questions yet. Ask the first one"
       : `The Askpot contract is not deployed on ${state.config.chain.name} yet`;
-  $("cards").replaceChildren(...list.map(cardView));
+  const maxPot = state.asks.reduce((m, a) => (a.pot > m ? a.pot : m), 0n);
+  $("cards").replaceChildren(...list.map((a) => cardView(a, maxPot)));
 }
 
 // ---------------------------------------------------------------------------

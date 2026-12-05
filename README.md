@@ -33,20 +33,37 @@ need to parse dates.
 - HandleSeal registry: [`0x60D230207363dbE9F008a7460eDeD2984Fb4e320`](https://testnet.bscscan.com/address/0x60D230207363dbE9F008a7460eDeD2984Fb4e320)
 - Primus template: `3a06b35e-f44d-4341-a093-adde7d9f4fb8` (data source `https://x.com/home`, request `TweetDetail`, fields in [`shared/source.json`](shared/source.json))
 
-First run with a real Primus attestation (one wallet both asked and answered, so it only shows the proof path works):
+Real runs with Primus attestations (in both, one wallet asked and answered, so they show the proof path works, not a
+second user):
 
-1. [Pot #0 opened](https://testnet.bscscan.com/tx/0x2ce47716e090e37829bc51d5e89f0301912b6d174ef4ba8a71d18a02c9781404): 0.005 tBNB for the author's X account to reply to [a Primus Labs tweet](https://x.com/primus_labs/status/2129072650748366998) within 1 hour
-2. A new reply was posted on X after the pot opened
-3. [Reply proven and pot paid](https://testnet.bscscan.com/tx/0x165051b7620825e344c95df3ad845bcb077f5a097b2b778bbd05f6742428a9cb) to the wallet sealed to that account on HandleSeal
+| Pot | Opened | Reply proven and paid | Notes |
+| --- | --- | --- | --- |
+| #0 | [tx](https://testnet.bscscan.com/tx/0x2ce47716e090e37829bc51d5e89f0301912b6d174ef4ba8a71d18a02c9781404) | [tx](https://testnet.bscscan.com/tx/0x165051b7620825e344c95df3ad845bcb077f5a097b2b778bbd05f6742428a9cb) | 0.005 tBNB, 1 hour, on [a Primus Labs tweet](https://x.com/primus_labs/status/2129072650748366998), from the local app |
+| #1 | [tx](https://testnet.bscscan.com/tx/0x0cca68c0e018fe413873583786ae4aa91c1800f25fa9cca53c48ec75bf73f05b) | [tx](https://testnet.bscscan.com/tx/0x46edd98db18f3ffd7467dd7d267d2461acf566549ec725165fb3c5ac83d6d7f5) | 0.002 tBNB, 3 days, on [another Primus Labs tweet](https://x.com/primus_labs/status/2127764669498786164), from the live site |
 
-An earlier try proved an older reply and the contract rejected it as posted before the pot opened, which is the intended check.
+Each time the author's X account posted a new reply after the pot opened, and the pot went to the wallet sealed to that
+account on HandleSeal. Two earlier tries failed as they should: one proved an older reply (rejected as posted before the
+pot opened), and one ended with Primus error 00013 because the reply link was not opened in the X tab.
 
 ## How to claim
 
-1. Press "Prove my reply and claim" on the pot and paste the link of your reply. The page checks the handle and the
-   reply time (from the tweet id) before any proof, and copies the link
-2. The Primus extension opens X Home in a new tab. Paste the link into that tab's address bar and press Enter
-3. When Primus finishes, the page checks that the proof is for the same tweet, then you confirm the transaction
+1. Press **Prove my reply and claim** on the pot and paste the link of your reply. The page checks the handle and the
+   reply time (read from the tweet id) before any proof is made
+2. The page shows the next steps and copies the link when you press **Copy link and open X**
+3. The Primus extension opens a new tab on **X Home**. Click its address bar, press Cmd+V (Ctrl+V), then Enter, so your
+   reply opens on its own page. A small box on the site repeats these steps while the proof runs
+4. When Primus finishes, the page checks that the proof is for the same tweet, then you confirm the transaction
+
+### Why the paste step is manual
+
+With `@primuslabs/zktls-js-sdk` 0.3.15 the extension always opens the data source URL fixed in the template. A template
+cannot point at "the reply of this claim", because every reply has its own URL. So the template starts on X Home, and the
+person claiming opens their reply in that tab. The contract does not depend on this: it checks the proven fields, not
+the page that was opened.
+
+A humble suggestion for Primus, if it fits the roadmap: a way to set the data source (jump) URL per request, for example
+an option on `generateRequestParams`, limited to the template's domain. Then a dApp like this could open the exact reply
+and the paste step would go away.
 
 ## What the contract checks on a claim
 
